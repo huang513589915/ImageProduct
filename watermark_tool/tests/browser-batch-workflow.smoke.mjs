@@ -1,3 +1,4 @@
+import { runAdaptiveBatchChecks } from "./browser-batch-fields.mjs";
 import assert from "node:assert/strict";
 import { unzipSync } from "../assets/vendor/fflate.browser.js";
 
@@ -88,8 +89,16 @@ export async function runBatchWorkflowSmoke({ cdp, assert, wpsSampleBytes }) {
   await setWorkbook(cdp, [{ info: INFO(), mime: "image/gif" }]);
   await waitFor(() => cdp.evaluate("document.querySelector('#batch-validation').textContent.includes('不是受支持的 PNG/JPEG 格式')"), "An unsupported embedded image format was not blocked.");
 
-  await setWorkbook(cdp, [{ info: INFO(), unreadable: true }]);
+  await setWorkbook(cdp, [{ info: INFO().replace("晴 20℃", "超长天气".repeat(12)), unreadable: true }]);
   await waitFor(() => cdp.evaluate("document.querySelector('#batch-validation').textContent.includes('嵌入图片无法读取')"), "An unreadable embedded image was not blocked.");
+
+  assert.match(await cdp.evaluate("document.querySelector('#batch-validation').textContent"), /天气文字超出/);
+  await cdp.evaluate("document.querySelector('#batch-fields input[value=weather]').click();true");
+  const imageOnly = await cdp.evaluate("document.querySelector('#batch-validation').textContent");
+  assert.match(imageOnly, /嵌入图片无法读取/);
+  assert.doesNotMatch(imageOnly, /天气文字超出/);
+  assert.equal(await cdp.evaluate("document.querySelector('#batch-export-button').disabled"), true);
+  await resetBatch(cdp);
 
   await setWorkbook(cdp, [{ info: INFO(), unanchored: true }]);
   await waitFor(() => cdp.evaluate("document.querySelector('#batch-validation').textContent.includes('照片列中没有嵌入图片')"), "An unanchored embedded photo was not blocked.");
@@ -161,6 +170,7 @@ export async function runBatchWorkflowSmoke({ cdp, assert, wpsSampleBytes }) {
   const jpegBytes = Uint8Array.from(mixedWorkbook.images.find((image) => image.mime === "image/jpeg").bytes);
   const { extractJpegExifSegment } = await import("../image-metadata.mjs");
   assert.ok(extractJpegExifSegment(jpegBytes), "The JPEG output should retain its EXIF segment.");
+  await runAdaptiveBatchChecks(cdp, "batch");
 
   await resetBatch(cdp);
   await setWorkbook(cdp, twoRows);
@@ -177,6 +187,7 @@ export async function runBatchWorkflowSmoke({ cdp, assert, wpsSampleBytes }) {
   const failure = await cdp.evaluate("({downloads:window.__batchDownloadCount,error:document.querySelector('#batch-validation').textContent})");
   assert.equal(failure.downloads, 0);
   assert.match(failure.error, /Excel 第 2 行/);
+  assert.equal(await cdp.evaluate("document.querySelector('#batch-fields input').matches(':disabled')"), false);
   await cdp.evaluate("HTMLCanvasElement.prototype.toBlob=window.__batchOriginalToBlob;true");
 
   const twentyRows = Array.from({ length: 20 }, (_, index) => ({
@@ -195,6 +206,7 @@ export async function runBatchWorkflowSmoke({ cdp, assert, wpsSampleBytes }) {
     mime: index % 2 ? "image/jpeg" : "image/png",
     exif: index === 1,
   }));
+  assert.equal(await cdp.evaluate("document.querySelectorAll('#batch-fields input:checked').length"), 7);
   await setWorkbook(cdp, twentyRows);
   await waitFor(() => cdp.evaluate("document.querySelector('#batch-summary').textContent.includes('20 行照片信息全部检查通过')"), "The 20-row workbook did not pass preflight.", 30000);
   const baseline = await cdp.evaluate("(async()=>({bytes:Array.from(new Uint8Array(await window.__batchWorkbookFile.arrayBuffer())),rows:window.__batchExpectedRows}))()");

@@ -21,7 +21,7 @@
         <div>
           <p class="eyebrow">LOCAL PHOTO WORKSPACE</p>
           <h1>现场照片水印工具</h1>
-          <p class="intro-copy">粘贴水印信息、选择现场照片，一键生成合成照片。</p>
+          <p class="intro-copy">勾选要显示的水印内容，填入信息并选择照片，核对预览后下载。</p>
         </div>
       </section>
 
@@ -38,8 +38,9 @@
         </div>
         <div class="edit-layout">
           <aside class="panel edit-controls">
-            <div class="section-heading"><span class="number-tag">01</span><div><h3>粘贴水印信息</h3><p>粘贴后自动识别，也可按字段名单独调整</p></div></div>
-            <label class="bulk-input-label" for="bulk-text">批量粘贴文字</label>
+            <div class="section-heading"><span class="number-tag">01</span><div><h3>选择并填写水印信息</h3><p>取消勾选即可隐藏整行，再次勾选可恢复原值</p></div></div>
+            <fieldset class="field-selector" id="single-fields"></fieldset>
+            <label class="bulk-input-label" for="bulk-text">粘贴水印文字 · 精简输入请逐行带上字段名</label>
             <textarea id="bulk-text" class="bulk-text" rows="7" placeholder="施工内容：示例新村 GF01&#10;拍摄时间：2026.10.18 06:10&#10;天气：晴 20℃&#10;地点：示例县・示例新村&#10;经度：110.000000°E&#10;纬度：30.000000°N&#10;海拔：77.1 米"></textarea>
             <button id="parse-bulk" class="small-button parse-bulk" type="button">识别并填入</button>
             <p id="parse-status" class="parse-status" role="status" aria-live="polite"></p>
@@ -56,7 +57,7 @@
                 <label class="watermark-field" for="field-altitude"><span>海拔</span><input id="field-altitude" type="text" placeholder="例如：77.1 米"></label>
               </div>
             </details>
-            <p id="field-hint" class="hint">模板图案保持不变，填写内容会显示在右侧预览。</p>
+            <p id="field-hint" class="hint">粘贴后自动识别并替换本条信息。至少填入一个已选字段即可下载水印。</p>
             <div id="fit-warning" class="warning-box" hidden></div>
 
             <div class="divider"></div>
@@ -74,7 +75,7 @@
             <div class="divider"></div>
             <label class="format-label" for="output-format">导出格式</label>
             <select id="output-format" class="format-select"><option value="source">与原照片相同</option><option value="image/png">PNG</option><option value="image/jpeg">JPEG</option></select>
-            <label class="confirm-row"><input id="accuracy-confirm" type="checkbox"><span>我已核对水印中的时间、地点和坐标信息</span></label>
+            <label class="confirm-row"><input id="accuracy-confirm" type="checkbox"><span>我已核对照片和所选水印内容</span></label>
             <div id="metadata-notice" class="metadata-notice" role="status">选中照片后会检查原图拍摄信息。</div>
             <label id="metadata-confirm-wrap" class="confirm-row metadata-confirm" hidden><input id="metadata-confirm" type="checkbox"><span>我知道所选格式无法保留原图的 EXIF 时间/位置数据</span></label>
             <button id="export-photo" class="primary-button full-width" type="button" disabled>生成并下载合成照片</button>
@@ -87,7 +88,7 @@
               <span class="preview-badge">水印位于左下角</span>
             </div>
             <div id="composition-stage" class="composition-stage">
-              <div id="composition-empty" class="empty-state"><span class="image-symbol" aria-hidden="true">▧</span><strong>先粘贴信息并选择现场照片</strong><span>完成后可在这里预览最终合成效果</span></div>
+              <div id="composition-empty" class="empty-state"><span class="image-symbol" aria-hidden="true">▧</span><strong>勾选字段或粘贴文字即可预览水印</strong><span>选择现场照片后可查看合成效果</span></div>
               <canvas id="composition-canvas" aria-label="现场照片和水印合成预览" hidden></canvas>
             </div>
             <div class="canvas-footer"><span id="composition-dimensions">照片原图尺寸将在这里显示</span><span id="composition-status">预览在本机生成</span></div>
@@ -102,7 +103,9 @@
         </div>
         <div class="batch-layout">
           <aside class="panel batch-controls">
-            <div class="section-heading"><span class="number-tag">01</span><div><h3>准备四列 Excel 表</h3><p>每行一组施工前 / 施工后照片</p></div></div>
+            <div class="section-heading"><span class="number-tag">01</span><div><h3>准备四列 Excel 表</h3><p>整批两列照片共用所选字段，每张照片分别填写</p></div></div>
+            <fieldset class="field-selector" id="dual-fields"></fieldset>
+            <p class="hint">每份水印按字段名逐行填齐勾选项，也可沿用七项表。改选后自动复查整表，请重新核对。</p>
             <button id="download-dual-template" class="secondary-button full-width" type="button">下载双批量空白 Excel 模板</button>
             <label class="bulk-input-label" for="dual-workbook-input">上传填写好的工作簿（.xlsx）</label>
             <label class="file-button secondary-file" for="dual-workbook-input">选择 Excel 工作簿<input id="dual-workbook-input" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>
@@ -118,7 +121,7 @@
             <div class="divider"></div>
             <label class="format-label" for="dual-output-format">导出格式</label>
             <select id="dual-output-format" class="format-select"><option value="source">与每张原照片相同</option><option value="image/png">PNG</option><option value="image/jpeg">JPEG</option></select>
-            <label class="confirm-row"><input id="dual-accuracy-confirm" type="checkbox"><span>我已核对所有照片对应的时间、地点和坐标信息</span></label>
+            <label class="confirm-row"><input id="dual-accuracy-confirm" type="checkbox"><span>我已核对每组照片和各自的水印内容</span></label>
             <button id="dual-export-button" class="primary-button full-width" type="button" disabled>检查并导出双列 Excel</button>
             <p class="parse-status">输出为无表头双列 Excel，每行依次放入施工前 / 施工后合成照片；单元格图片建议使用 WPS Office 打开。</p>
             <progress id="dual-progress" class="batch-progress" max="100" value="0" hidden></progress>
@@ -149,12 +152,14 @@
         </div>
         <div class="batch-layout">
           <aside class="panel batch-controls">
-            <div class="section-heading"><span class="number-tag">01</span><div><h3>准备 Excel 信息表</h3><p>每行一张图片和完整的七行水印信息</p></div></div>
+            <div class="section-heading"><span class="number-tag">01</span><div><h3>准备 Excel 信息表</h3><p>整批照片共用所选字段，每张照片分别填写</p></div></div>
+            <fieldset class="field-selector" id="batch-fields"></fieldset>
+            <p class="hint">每份水印按字段名逐行填齐勾选项，也可沿用七项表。改选后自动复查整表，请重新核对。</p>
             <button id="download-batch-template" class="secondary-button full-width" type="button">下载空白 Excel 模板</button>
             <label class="bulk-input-label" for="batch-workbook-input">上传填写好的工作簿（.xlsx）</label>
             <label class="file-button secondary-file" for="batch-workbook-input">选择 Excel 工作簿<input id="batch-workbook-input" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>
             <p id="batch-workbook-name" class="file-name">尚未选择 Excel 工作簿</p>
-            <p id="batch-workbook-status" class="parse-status" role="status" aria-live="polite">第一列放该行照片，第二列粘贴带字段名的完整水印信息。</p>
+            <p id="batch-workbook-status" class="parse-status" role="status" aria-live="polite">第一列放该行照片，第二列粘贴带字段名的水印信息。</p>
 
             <div id="batch-validation" class="warning-box batch-validation" role="alert" hidden></div>
 
@@ -168,7 +173,7 @@
             <div class="divider"></div>
             <label class="format-label" for="batch-output-format">导出格式</label>
             <select id="batch-output-format" class="format-select"><option value="source">与每张原照片相同</option><option value="image/png">PNG</option><option value="image/jpeg">JPEG</option></select>
-            <label class="confirm-row"><input id="batch-accuracy-confirm" type="checkbox"><span>我已核对所有照片对应的时间、地点和坐标信息</span></label>
+            <label class="confirm-row"><input id="batch-accuracy-confirm" type="checkbox"><span>我已核对每张照片和对应的水印内容</span></label>
             <button id="batch-export-button" class="primary-button full-width" type="button" disabled>检查并导出 Excel</button>
             <p class="parse-status">照片将嵌入为 WPS 单元格图片，建议使用 WPS Office 打开；其他表格软件支持情况可能不同。</p>
             <progress id="batch-progress" class="batch-progress" max="100" value="0" hidden></progress>

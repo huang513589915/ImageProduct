@@ -57,6 +57,19 @@ h1 { margin-bottom: 6px; font-size: clamp(25px, 3vw, 33px); line-height: 1.2; le
 button:disabled { opacity: .45; cursor: not-allowed; }
 .hint { margin: 8px 1px 0; color: #929f9d; font-size: 10px; line-height: 1.6; }
 .watermark-fields { display: grid; gap: 8px; margin-top: 10px; }
+.field-selector { min-width: 0; margin: 0; padding: 0; border: 0; font-size: 11px; }
+.field-selector legend { float: left; padding: 5px 0; font-weight: 650; }
+.field-count { margin-left: 4px; color: var(--teal); font-variant-numeric: tabular-nums; }
+.field-actions { display: flex; justify-content: flex-end; gap: 9px; flex-wrap: wrap; }
+.field-actions button { padding: 5px 0; border: 0; background: none; color: var(--teal-dark); cursor: pointer; }
+.field-actions button:hover { text-decoration: underline; }
+.field-options { clear: both; display: grid; grid-template-columns: repeat(2, 1.2fr) repeat(2, 1fr); gap: 5px; padding-top: 4px; }
+.field-options label { display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 30px; border: 1px solid var(--line); border-radius: 7px; color: #596e6b; cursor: pointer; }
+.field-options label:has(:checked) { background: var(--teal-soft); border-color: #cce6df; color: var(--teal-dark); }
+.field-options input { flex: none; width: 13px; height: 13px; margin: 0; accent-color: var(--teal); cursor: inherit; }
+.field-selector:disabled .field-options label { cursor: not-allowed; opacity: .6; }
+.field-selector .parse-status:empty { display: none; }
+@media (max-width: 380px) { .field-options { grid-template-columns: repeat(3, 1fr); } }
 .manual-fields { margin-top: 9px; border: 1px solid #e7eeec; border-radius: 8px; background: #fbfdfc; }
 .manual-fields summary { padding: 9px 10px; color: #607674; cursor: pointer; font-size: 10px; font-weight: 650; }
 .manual-fields[open] { padding: 0 9px 9px; }

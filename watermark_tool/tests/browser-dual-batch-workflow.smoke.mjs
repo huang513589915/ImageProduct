@@ -1,3 +1,5 @@
+import { runAdaptiveBatchChecks } from "./browser-batch-fields.mjs";
+
 export async function runDualBatchWorkflowSmoke({ cdp, assert, waitFor, duplicateWorkbookBytes }) {
   await cdp.evaluate("document.querySelector('#dual-workspace-tab').click();true");
   const preserved = await cdp.evaluate("({single:!!document.querySelector('#photo-input'),batch:!!document.querySelector('#batch-workbook-input'),dual:!!document.querySelector('#dual-workbook-input'),selected:document.querySelector('#dual-workspace-tab').getAttribute('aria-selected')})");
@@ -9,6 +11,8 @@ export async function runDualBatchWorkflowSmoke({ cdp, assert, waitFor, duplicat
   const duplicate = await cdp.evaluate("({summary:document.querySelector('#dual-summary').textContent,disabled:document.querySelector('#dual-export-button').disabled})");
   assert.equal(duplicate.disabled, true);
   assert.match(duplicate.summary, /问题/);
+  await cdp.evaluate("document.querySelector('#dual-fields input[value=weather]').click();true");
+  assert.match(await cdp.evaluate("document.querySelector('#dual-validation').textContent"), /重复/);
 
   const fixture = `
     (async()=>{
@@ -57,6 +61,7 @@ export async function runDualBatchWorkflowSmoke({ cdp, assert, waitFor, duplicat
   assert.equal(failure.downloads, 0);
   assert.match(failure.validation, /第 2 行/);
   assert.match(failure.validation, /施工后/);
+  assert.equal(await cdp.evaluate("document.querySelector('#dual-fields input').matches(':disabled')"), false);
   await cdp.evaluate("HTMLCanvasElement.prototype.toBlob=window.__dualOriginalToBlob;document.querySelector('#dual-reset-button').click();true");
   await cdp.evaluate(fixture);
   await waitFor(() => cdp.evaluate("document.querySelector('#dual-summary').textContent.includes('2 行双照片已通过检查')"), "The workbook could not be restored after reset.");
@@ -70,7 +75,10 @@ export async function runDualBatchWorkflowSmoke({ cdp, assert, waitFor, duplicat
   assert.ok(output.mediaNames.some((name) => name.endsWith("image2.jpg")));
   assert.equal(output.unchanged, true);
   assert.equal(output.downloads, 1);
+  await runAdaptiveBatchChecks(cdp, "dual");
+  await cdp.evaluate("HTMLAnchorElement.prototype.click=window.__dualOriginalClick;true");
   await cdp.evaluate("document.querySelector('#dual-reset-button').click();document.querySelector('#single-workspace-tab').click();true");
   const reset = await cdp.evaluate("({file:document.querySelector('#dual-workbook-input').files.length,firstHidden:document.querySelector('#dual-preview-canvas-0').hidden,secondHidden:document.querySelector('#dual-preview-canvas-1').hidden,disabled:document.querySelector('#dual-export-button').disabled,confirm:document.querySelector('#dual-accuracy-confirm').checked,singleShown:!document.querySelector('#single-workspace').hidden})");
+  assert.equal(await cdp.evaluate("document.querySelectorAll('#dual-fields input:checked').length"), 7);
   assert.deepEqual(reset, { file: 0, firstHidden: true, secondHidden: true, disabled: true, confirm: false, singleShown: true });
 }

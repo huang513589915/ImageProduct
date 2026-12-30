@@ -10,6 +10,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { runBatchWorkflowSmoke } from "./browser-batch-workflow.smoke.mjs";
 import { runDualBatchWorkflowSmoke } from "./browser-dual-batch-workflow.smoke.mjs";
+import { runFieldChecks } from "./browser-fields.smoke.mjs";
+import { runLayoutChecks } from "./browser-layout.smoke.mjs";
 import { localSample, makeWpsSample } from "./workbook-fixtures.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -151,6 +153,8 @@ try {
   assert.deepEqual(remoteResources, [], "The UI and ZIP module should load without remote resources.");
   const initial = await cdp.evaluate("({ workspaces: document.querySelectorAll('.step-screen').length, photoInput: Boolean(document.querySelector('#photo-input')), preview: Boolean(document.querySelector('#composition-canvas')), exportButton: Boolean(document.querySelector('#export-photo')), watermarkButtonDisabled: document.querySelector('#download-watermark').disabled })");
   assert.deepEqual(initial, { workspaces: 1, photoInput: true, preview: true, exportButton: true, watermarkButtonDisabled: true });
+  await runLayoutChecks(cdp);
+  await runFieldChecks(cdp, loadPhoto);
   const samplePhoto = Buffer.from(await cdp.evaluate(`(() => {
     const canvas = document.createElement("canvas");
     canvas.width = 1920;

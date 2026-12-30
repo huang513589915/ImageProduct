@@ -5,6 +5,7 @@ const tabs = [
 ];
 
 function selectWorkspace(selected) {
+  document.querySelector("#reset-button").hidden = selected !== tabs[0];
   for (const item of tabs) {
     const active = item === selected;
     item.button.classList.toggle("active", active);

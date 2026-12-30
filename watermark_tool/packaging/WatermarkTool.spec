@@ -1,13 +1,19 @@
 # -*- mode: python ; coding: utf-8 -*-
 from pathlib import Path
 import os
+import sys
 
 
 APP_ROOT = Path(SPECPATH).resolve().parent
 VERSION_INFO = Path(os.environ.get("WATERMARK_VERSION_INFO", APP_ROOT / ".build" / "version_info.txt"))
 APP_VERSION_FILE = VERSION_INFO.parent / "app-version.txt"
 
-datas = []
+datas = [
+    (str(APP_ROOT / "assets" / "vendor" / "fflate-LICENSE.txt"), "watermark_tool/assets/vendor"),
+]
+python_license = Path(sys.base_prefix) / "LICENSE.txt"
+if python_license.is_file():
+    datas.append((str(python_license), "licenses/python"))
 for source in APP_ROOT.rglob("*"):
     if not source.is_file():
         continue

@@ -2,7 +2,8 @@
 import { inspectCaptureMetadata, preserveCaptureMetadata } from "./image-metadata.mjs";
 import { drawComposition } from "./photo-composition.mjs";
 import { parseBulkWatermarkText } from "./bulk-text-parser.mjs";
-import { drawFixedWatermark, textFitIssues, WATERMARK_FIELDS } from "./template-render.mjs";
+import { createFieldSelector } from "./field-selector.mjs";
+import { renderWatermark, textFitIssues, WATERMARK_FIELDS } from "./template-render.mjs";
 
 const $ = (selector) => document.querySelector(selector);
 const photoInput = $("#photo-input");
@@ -12,7 +13,13 @@ const state = {
   template: null,
   photo: null,
   photoMetadata: null,
+  previewActive: false,
+  unrecognized: false,
 };
+const selection = createFieldSelector($("#single-fields"), () => {
+  syncManualFields();
+  updateContent();
+});
 
 function showError(message) { window.alert(message); }
 function disposeImage(loaded) { if (loaded && loaded.dispose) loaded.dispose(); }
@@ -24,24 +31,20 @@ function getValues() {
   return values;
 }
 
-function hasWatermarkValues() {
-  return Object.values(getValues()).some((value) => value.trim().length > 0);
+function syncManualFields() {
+  const fields = selection.fields;
+  for (const field of WATERMARK_FIELDS) {
+    $("#field-" + field.id).closest(".watermark-field").hidden = !fields.includes(field);
+  }
 }
 
-function getFitIssues() {
-  if (!state.template) return [];
-  const measureContext = document.createElement("canvas").getContext("2d");
-  return textFitIssues(measureContext, getValues());
-}
-
-function renderFitWarning() {
+function renderFitWarning(issues) {
   const warning = $("#fit-warning");
-  const issues = getFitIssues();
   warning.hidden = issues.length === 0;
   warning.replaceChildren();
   if (issues.length) {
     const heading = document.createElement("strong");
-    heading.textContent = "以下内容超出模板可用宽度，请缩短后再导出：";
+    heading.textContent = "请缩短以下内容后再导出。";
     const list = document.createElement("ul");
     for (const issue of issues) {
       const item = document.createElement("li");
@@ -50,35 +53,46 @@ function renderFitWarning() {
     }
     warning.append(heading, list);
   }
-  $("#download-watermark").disabled = !state.template || !hasWatermarkValues() || issues.length > 0;
-  updateExportEnabled();
-  return issues;
 }
 
-function renderWatermark() {
-  if (!state.template) return false;
-  watermarkCanvas.width = state.template.width;
-  watermarkCanvas.height = state.template.height;
-  drawFixedWatermark(
-    watermarkCanvas.getContext("2d"),
-    state.template.image,
-    watermarkCanvas.width,
-    watermarkCanvas.height,
-    getValues(),
-  );
-  return true;
+function refreshWatermark({ parsed = false } = {}) {
+  const values = getValues();
+  const fields = selection.fields;
+  const missing = fields.filter(field => !values[field.id].trim());
+  const hasValues = missing.length < fields.length;
+  const issues = textFitIssues(watermarkCanvas.getContext("2d"), values, fields);
+  renderFitWarning(issues);
+  $("#download-watermark").disabled = !state.template || !hasValues || issues.length > 0;
+
+  const messages = [];
+  if (state.unrecognized) messages.push("有文字无法识别，请按“字段名：内容”逐行填写。");
+  if (!hasValues) {
+    messages.push("请至少填写一个已选字段后再下载。");
+  } else if (missing.length) {
+    messages.push("尚未填写 " + missing.map(field => field.label).join("、") + "。");
+  }
+  const status = $("#parse-status");
+  status.classList.toggle("warning", state.previewActive && messages.length > 0);
+  if (parsed && hasValues) {
+    const count = fields.length - missing.length;
+    messages.unshift("已识别" + (count === 7 ? "七" : count) + "项信息并填入。");
+  }
+  status.textContent = state.previewActive ? messages.join("") : "";
+  if (state.template) renderWatermark(watermarkCanvas, state.template, values, fields);
+  renderComposition();
 }
 
 function updateExportEnabled() {
   const metadataWarningNeedsAck = !$("#metadata-confirm-wrap").hidden && !$("#metadata-confirm").checked;
-  const canRender = state.template && hasWatermarkValues() && getFitIssues().length === 0;
-  $("#export-photo").disabled = !canRender || !state.photo || !$("#accuracy-confirm").checked || metadataWarningNeedsAck;
+  $("#export-photo").disabled = $("#download-watermark").disabled || !state.photo || !$("#accuracy-confirm").checked || metadataWarningNeedsAck;
 }
 
 function renderComposition() {
   const canvas = compositionCanvas;
   const empty = $("#composition-empty");
-  if (!renderWatermark() || (!state.photo && !hasWatermarkValues())) {
+  if (!state.template || (!state.photo && !state.previewActive)) {
+    $("#composition-dimensions").textContent = "照片原图尺寸将在这里显示";
+    $("#composition-status").textContent = "预览在本机生成";
     canvas.hidden = true;
     empty.hidden = false;
     updateExportEnabled();
@@ -120,11 +134,12 @@ function selectedOutputMime() {
 }
 
 async function updateMetadataNotice() {
+  const photo = state.photo;
   const notice = $("#metadata-notice");
   const confirmationWrap = $("#metadata-confirm-wrap");
   confirmationWrap.hidden = true;
   $("#metadata-confirm").checked = false;
-  if (!state.photo) {
+  if (!photo) {
     notice.textContent = "选中照片后会检查原图拍摄信息。";
     notice.className = "metadata-notice";
     state.photoMetadata = null;
@@ -132,8 +147,9 @@ async function updateMetadataNotice() {
     return;
   }
   try {
-    const bytes = new Uint8Array(await state.photo.file.arrayBuffer());
-    state.photoMetadata = inspectCaptureMetadata(bytes, state.photo.mime);
+    const bytes = new Uint8Array(await photo.file.arrayBuffer());
+    if (state.photo !== photo) return;
+    state.photoMetadata = inspectCaptureMetadata(bytes, photo.mime);
     if (state.photoMetadata.hasCaptureMetadata) {
       notice.textContent = "检测到原图 EXIF 拍摄信息；导出时会保留原值。";
       notice.className = "metadata-notice";
@@ -142,6 +158,7 @@ async function updateMetadataNotice() {
       notice.className = "metadata-notice";
     }
   } catch {
+    if (state.photo !== photo) return;
     state.photoMetadata = { hasCaptureMetadata: false, type: null };
     notice.textContent = "无法读取原图 EXIF 信息；图像仍可继续合成。";
     notice.className = "metadata-notice warning";
@@ -167,7 +184,7 @@ function canvasToBlob(canvas, type, quality = 0.94) {
 }
 
 async function downloadWatermark() {
-  if ($("#download-watermark").disabled || !renderWatermark()) return;
+  if ($("#download-watermark").disabled) return;
   try {
     const blob = await canvasToBlob(watermarkCanvas, "image/png");
     downloadBlob(blob, "updated-watermark.png");
@@ -177,24 +194,19 @@ async function downloadWatermark() {
 }
 
 async function exportPhoto() {
-  if ($("#export-photo").disabled || !state.photo || !renderWatermark()) return;
+  const photo = state.photo;
+  if ($("#export-photo").disabled || !photo) return;
   const outputMime = selectedOutputMime() || "image/jpeg";
-  const output = document.createElement("canvas");
-  output.width = state.photo.width;
-  output.height = state.photo.height;
-  drawComposition(output.getContext("2d"), state.photo.image, watermarkCanvas, output.width, output.height, {
-    widthPercent: Number($("#size-range").value),
-    opacity: Number($("#opacity-range").value) / 100,
-  });
   try {
-    let blob = await canvasToBlob(output, outputMime, 0.94);
+    // toBlob snapshots the same full-resolution pixels shown in the preview.
+    let blob = await canvasToBlob(compositionCanvas, outputMime, 0.94);
     if (blob.type !== outputMime) throw new Error("输出格式不可用");
-    const sourceBytes = new Uint8Array(await state.photo.file.arrayBuffer());
+    const sourceBytes = new Uint8Array(await photo.file.arrayBuffer());
     const renderedBytes = new Uint8Array(await blob.arrayBuffer());
-    const preservedBytes = preserveCaptureMetadata(renderedBytes, sourceBytes, outputMime, state.photo.mime);
+    const preservedBytes = preserveCaptureMetadata(renderedBytes, sourceBytes, outputMime, photo.mime);
     if (preservedBytes !== renderedBytes) blob = new Blob([preservedBytes], { type: outputMime });
     const extension = outputMime === "image/png" ? "png" : "jpg";
-    const baseName = state.photo.file.name.replace(/\.[^.]+$/, "") || "photo";
+    const baseName = photo.file.name.replace(/\.[^.]+$/, "") || "photo";
     downloadBlob(blob, baseName + "-watermarked." + extension);
   } catch {
     showError("照片导出失败，请检查图片尺寸或重新加载后重试。原图没有被修改。");
@@ -211,69 +223,52 @@ async function loadPhoto(file) {
   }
   try {
     const decoded = await decodeImageFile(file);
+    if (photoInput.files[0] !== file) {
+      disposeImage(decoded);
+      return;
+    }
     if (!decoded.width || !decoded.height) throw new Error("无效图片尺寸");
     disposeImage(state.photo);
     state.photo = { ...decoded, file, mime: check.mime };
     $("#accuracy-confirm").checked = false;
     updateFileLabel("#photo-file-name", file.name + " · " + decoded.width + " × " + decoded.height + " px");
-    await updateMetadataNotice();
     renderComposition();
+    await updateMetadataNotice();
   } catch {
+    if (photoInput.files[0] !== file) return;
     showError("无法读取这张图片。请确认文件未损坏，并选择 PNG、JPG 或 JPEG 图片。");
     photoInput.value = "";
   }
 }
 
-function setFieldValue() {
+function updateContent({ parsed = false } = {}) {
+  state.previewActive = true;
   $("#accuracy-confirm").checked = false;
-  renderFitWarning();
-  renderComposition();
+  refreshWatermark({ parsed });
 }
 
 function parseBulkInput() {
-  const result = parseBulkWatermarkText($("#bulk-text").value);
-  const recognized = Object.keys(result.values);
-  const status = $("#parse-status");
-  status.classList.remove("warning");
-
-  if (!recognized.length) {
-    status.textContent = "未能可靠识别。请按“字段名：内容”逐行粘贴，或使用提示中的七项顺序。";
-    status.classList.add("warning");
-    return;
+  const result = parseBulkWatermarkText($("#bulk-text").value, selection.fields);
+  // A paste starts a new record, including fields that are currently hidden.
+  for (const { id } of WATERMARK_FIELDS) {
+    $("#field-" + id).value = result.values[id] ?? "";
   }
-
-  for (const [id, value] of Object.entries(result.values)) {
-    $("#field-" + id).value = value;
-  }
-  $("#accuracy-confirm").checked = false;
-  const fitIssues = renderFitWarning();
-  renderComposition();
-  const labelsById = new Map(WATERMARK_FIELDS.map((field) => [field.id, field.label]));
-  const recognizedLabels = recognized.map((id) => labelsById.get(id));
-  const missingLabels = result.missing.map((id) => labelsById.get(id));
-  if (missingLabels.length || result.unrecognized.length || fitIssues.length) {
-    const parts = ["已识别并填入：" + recognizedLabels.join("、")];
-    if (missingLabels.length) parts.push("尚未识别：" + missingLabels.join("、"));
-    if (result.unrecognized.length) parts.push("另有未识别内容，请检查粘贴文本");
-    if (fitIssues.length) parts.push("部分文字过长，请按提示缩短");
-    status.textContent = parts.join("；");
-    status.classList.add("warning");
-  } else {
-    status.textContent = "已识别七项信息并填入，请核对内容和预览后生成。";
-  }
+  state.unrecognized = result.unrecognized.length > 0;
+  updateContent({ parsed: true });
 }
 
 function resetAll() {
+  selection.reset();
+  syncManualFields();
+  state.previewActive = false;
+  state.unrecognized = false;
   disposeImage(state.photo);
   state.photo = null;
   state.photoMetadata = null;
   photoInput.value = "";
   for (const field of WATERMARK_FIELDS) $("#field-" + field.id).value = "";
   $("#bulk-text").value = "";
-  $("#parse-status").textContent = "";
-  $("#parse-status").classList.remove("warning");
   updateFileLabel("#photo-file-name", "尚未选择照片");
-  $("#fit-warning").hidden = true;
   $("#accuracy-confirm").checked = false;
   $("#metadata-confirm").checked = false;
   $("#metadata-confirm-wrap").hidden = true;
@@ -283,16 +278,14 @@ function resetAll() {
   $("#opacity-range").value = "100";
   $("#output-format").value = "source";
   updateRangeLabels();
-  renderFitWarning();
-  renderComposition();
+  refreshWatermark();
 }
 
 function initializeTemplate() {
   const image = new Image();
   image.addEventListener("load", () => {
-    state.template = { image, width: image.naturalWidth, height: image.naturalHeight };
-    renderFitWarning();
-    renderComposition();
+    state.template = image;
+    refreshWatermark();
   });
   image.addEventListener("error", () => {
     showError("无法加载固定水印模板。请确认应用资源文件存在后重启工具。");
@@ -301,7 +294,7 @@ function initializeTemplate() {
 }
 
 for (const field of WATERMARK_FIELDS) {
-  $("#field-" + field.id).addEventListener("input", setFieldValue);
+  $("#field-" + field.id).addEventListener("input", () => updateContent());
 }
 $("#parse-bulk").addEventListener("click", parseBulkInput);
 $("#bulk-text").addEventListener("paste", () => setTimeout(parseBulkInput, 0));

@@ -57,7 +57,7 @@ try {
         throw 'The packaged executable did not report its version without Python on PATH.'
     }
     $versionText = $versionProcess.StandardOutput.ReadToEnd()
-    if ($versionProcess.ExitCode -ne 0 -or $versionText -notmatch 'v\d+\.\d+\.\d+') {
+    if ($versionProcess.ExitCode -ne 0 -or $versionText.Trim() -ne "Photo Watermark Tool v$expectedVersion") {
         throw "The executable version check failed: $versionText $($versionProcess.StandardError.ReadToEnd())"
     }
 
@@ -94,6 +94,10 @@ try {
     $zipModule = [System.Text.Encoding]::UTF8.GetString((Get-LocalBody ($baseUrl + 'assets/vendor/fflate.browser.js')))
     if ($zipModule -notmatch 'zipSync') {
         throw 'The bundled browser ZIP module was not served by the package.'
+    }
+    $zipLicense = [System.Text.Encoding]::UTF8.GetString((Get-LocalBody ($baseUrl + 'assets/vendor/fflate-LICENSE.txt')))
+    if ($zipLicense -notmatch 'MIT License') {
+        throw 'The portable package is missing the fflate license.'
     }
     if ($baseUrl -notmatch '^http://127\.0\.0\.1:') {
         throw "The local service is not loopback-only: $baseUrl"

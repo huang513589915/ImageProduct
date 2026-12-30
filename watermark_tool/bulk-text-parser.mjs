@@ -19,18 +19,15 @@ function parseLabeledLines(text) {
       unrecognized.push(line);
       continue;
     }
-    const id = LABEL_TO_ID.get(match[1]);
-    const value = match[2].trim();
-    if (!value) {
-      unrecognized.push(line);
-      continue;
-    }
-    values[id] = value;
+    // Keep a known blank label separate from an omitted field or unknown line.
+    values[LABEL_TO_ID.get(match[1])] = match[2].trim();
   }
   return { values, unrecognized };
 }
 
 function parseOrderedValues(text) {
+  // An unknown label must not become part of the construction or location.
+  if (/^\s*\p{L}[\p{L}\d_-]*[ \t]*[：:]/mu.test(text)) return null;
   const source = text.replace(/\s+/gu, " ").trim();
   const date = /20\d{2}[./-]\d{1,2}[./-]\d{1,2}\s+\d{1,2}:\d{2}/u.exec(source);
   const longitude = /\d{1,3}\.\d{3,}\s*°?\s*(?:[Ee]|东经)/u.exec(source);
@@ -57,13 +54,13 @@ function parseOrderedValues(text) {
   };
 }
 
-export function parseBulkWatermarkText(text) {
+export function parseBulkWatermarkText(text, fields = WATERMARK_FIELDS) {
   const input = String(text ?? "").trim();
-  if (!input) return { mode: "empty", values: {}, missing: WATERMARK_FIELDS.map((field) => field.id), unrecognized: [] };
+  if (!input) return { mode: "empty", values: {}, missing: fields.map((field) => field.id), unrecognized: [] };
 
   const labeled = parseLabeledLines(input);
   if (Object.keys(labeled.values).length > 0) {
-    const missing = WATERMARK_FIELDS.filter((field) => !labeled.values[field.id]).map((field) => field.id);
+    const missing = fields.filter((field) => !labeled.values[field.id]).map((field) => field.id);
     return { mode: "labeled", values: labeled.values, missing, unrecognized: labeled.unrecognized };
   }
 
@@ -72,7 +69,7 @@ export function parseBulkWatermarkText(text) {
   return {
     mode: "unrecognized",
     values: {},
-    missing: WATERMARK_FIELDS.map((field) => field.id),
+    missing: fields.map((field) => field.id),
     unrecognized: [input],
   };
 }

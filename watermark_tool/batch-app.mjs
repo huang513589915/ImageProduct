@@ -4,40 +4,28 @@ import { drawComposition } from "./photo-composition.mjs";
 import { parseBatchWorkbook, createBlankBatchWorkbook } from "./batch-workbook.mjs";
 import { createCellImageWorkbook } from "./batch-cell-image-workbook.mjs";
 import { validateWorkbookRows } from "./batch-workbook-validation.mjs";
-import { drawFixedWatermark } from "./template-render.mjs";
+import { createBatchSession } from "./batch-session.mjs";
+import { renderWatermark } from "./template-render.mjs";
 
 const $ = (selector) => document.querySelector(selector);
-const workbookInput = $("#batch-workbook-input");
 const previewCanvas = $("#batch-preview-canvas");
 const watermarkCanvas = $("#batch-watermark-render-canvas");
-const state = {
-  records: [],
-  workbookIssues: [],
-  dataIssues: [],
-  issues: [],
-  template: null,
-  preview: null,
-  selectedRecord: null,
-  preflightGeneration: 0,
-  preflighting: false,
-  processing: false,
-};
-
-function setBatchControlsDisabled(disabled) {
-  for (const selector of [
-    "#batch-workbook-input",
-    "#batch-size-range",
-    "#batch-opacity-range",
-    "#batch-output-format",
-    "#batch-accuracy-confirm",
-    "#batch-reset-button",
-  ]) $(selector).disabled = disabled;
-}
-
-function releasePreview() {
-  if (state.preview?.dispose) state.preview.dispose();
-  state.preview = null;
-}
+const { state, selector, selectRecord, setProcessing } = createBatchSession({
+  prefix: "batch",
+  parse: parseBatchWorkbook,
+  validate: validateWorkbookRows,
+  imageError: (record) => ({
+    type: "unreadable-image",
+    worksheetRow: record.worksheetRow,
+    message: "第 " + record.worksheetRow + " 行：嵌入图片无法读取。",
+  }),
+  render() {
+    renderIssues();
+    renderRecordList();
+    renderPreview();
+    renderBatchStatus();
+  },
+});
 
 function downloadBlob(blob, fileName) {
   const url = URL.createObjectURL(blob);
@@ -122,47 +110,22 @@ function renderRecordList() {
 }
 
 function renderPreview() {
-  if (!state.preview || !state.selectedRecord || !state.template) {
+  if (!state.previews[0] || !state.selectedRecord || !state.template) {
     previewCanvas.hidden = true;
     $("#batch-preview-empty").hidden = false;
     $("#batch-preview-dimensions").textContent = "照片原图尺寸将在这里显示";
     $("#batch-preview-status").textContent = "水印位于左下角";
     return;
   }
-  const { width, height, image } = state.preview;
+  const { width, height, image } = state.previews[0];
   previewCanvas.width = width;
   previewCanvas.height = height;
-  watermarkCanvas.width = state.template.width;
-  watermarkCanvas.height = state.template.height;
-  drawFixedWatermark(
-    watermarkCanvas.getContext("2d"),
-    state.template.image,
-    watermarkCanvas.width,
-    watermarkCanvas.height,
-    state.selectedRecord.values,
-  );
+  renderWatermark(watermarkCanvas, state.template, state.selectedRecord.values, selector.fields);
   const rect = drawComposition(previewCanvas.getContext("2d"), image, watermarkCanvas, width, height, readSettings());
   previewCanvas.hidden = false;
   $("#batch-preview-empty").hidden = true;
   $("#batch-preview-dimensions").textContent = width + " × " + height + " px · Excel 第 " + state.selectedRecord.worksheetRow + " 行";
   $("#batch-preview-status").textContent = "左边距 " + rect.marginX + "px · 底边距 " + rect.marginY + "px";
-}
-
-async function selectRecord(record) {
-  state.selectedRecord = record;
-  releasePreview();
-  renderRecordList();
-  $("#batch-preview-status").textContent = "正在生成预览…";
-  try {
-    state.preview = await decodeImageFile(record.file);
-    renderPreview();
-  } catch {
-    state.selectedRecord = null;
-    state.issues.push({ type: "unreadable-image", worksheetRow: record.worksheetRow, message: "第 " + record.worksheetRow + " 行：嵌入图片无法读取。" });
-    renderIssues();
-    renderRecordList();
-    renderBatchStatus();
-  }
 }
 
 function renderBatchStatus() {
@@ -171,6 +134,8 @@ function renderBatchStatus() {
   const validRecords = state.records.filter((record) => record.file && !recordIssues(record).length);
   if (state.issues.length) {
     summary.textContent = "发现 " + state.issues.length + " 项问题";
+  } else if (state.preflighting) {
+    summary.textContent = "正在检查工作簿…";
   } else if (validRecords.length) {
     summary.textContent = validRecords.length + " 行照片信息全部检查通过";
   } else {
@@ -200,14 +165,14 @@ function paintProgress(percent, label) {
 
 async function exportBatch() {
   if ($("#batch-export-button").disabled) return;
-  state.processing = true;
-  setBatchControlsDisabled(true);
+  setProcessing(true);
   $("#batch-validation").hidden = true;
   $("#batch-export-button").textContent = "正在处理照片…";
   renderBatchStatus();
   const outputs = [];
   const outputFormat = $("#batch-output-format").value;
   const settings = readSettings();
+  const fields = selector.fields;
   const records = [...state.records];
   let currentRecord = null;
   try {
@@ -221,15 +186,7 @@ async function exportBatch() {
       try {
         decoded = await decodeImageFile(record.file);
         if (!decoded.width || !decoded.height) throw new Error("无效的照片尺寸");
-        watermarkCanvas.width = state.template.width;
-        watermarkCanvas.height = state.template.height;
-        drawFixedWatermark(
-          watermarkCanvas.getContext("2d"),
-          state.template.image,
-          watermarkCanvas.width,
-          watermarkCanvas.height,
-          record.values,
-        );
+        renderWatermark(watermarkCanvas, state.template, record.values, fields);
         canvas = document.createElement("canvas");
         canvas.width = decoded.width;
         canvas.height = decoded.height;
@@ -263,106 +220,11 @@ async function exportBatch() {
     showBatchRunError(error?.message || ("Excel 工作簿生成失败，涉及工作表第 " + currentRecord?.worksheetRow + " 行"));
     $("#batch-progress-label").textContent = "处理未完成，未下载 Excel。";
   } finally {
-    state.processing = false;
-    setBatchControlsDisabled(false);
+    setProcessing(false);
     $("#batch-export-button").textContent = "检查并导出 Excel";
     renderBatchStatus();
   }
 }
-
-async function runPreflight() {
-  const generation = ++state.preflightGeneration;
-  state.preflighting = true;
-  state.selectedRecord = null;
-  releasePreview();
-  state.issues = [...state.workbookIssues, ...state.dataIssues];
-  renderIssues();
-  renderRecordList();
-  renderBatchStatus();
-  if (state.template && state.records.length) {
-    for (let index = 0; index < state.records.length; index++) {
-      if (generation !== state.preflightGeneration) return;
-      const record = state.records[index];
-      if (!record.file) continue;
-      $("#batch-progress-label").textContent = "正在检查工作簿第 " + record.worksheetRow + " 行（" + (index + 1) + "/" + state.records.length + "）";
-      try {
-        const decoded = await decodeImageFile(record.file);
-        if (generation !== state.preflightGeneration) {
-          decoded.dispose?.();
-          return;
-        }
-        if (!decoded.width || !decoded.height) throw new Error("invalid image");
-        decoded.dispose?.();
-      } catch {
-        const issue = { type: "unreadable-image", worksheetRow: record.worksheetRow, message: "第 " + record.worksheetRow + " 行：嵌入图片无法读取。" };
-        record.issues.push(issue);
-        state.issues.push(issue);
-      }
-    }
-  }
-  if (generation !== state.preflightGeneration) return;
-  state.preflighting = false;
-  $("#batch-progress-label").textContent = "";
-  renderIssues();
-  renderRecordList();
-  renderBatchStatus();
-}
-
-function invalidateAccuracyConfirmation() {
-  $("#batch-accuracy-confirm").checked = false;
-  renderBatchStatus();
-}
-
-async function loadWorkbook(file) {
-  const status = $("#batch-workbook-status");
-  status.classList.remove("warning");
-  state.records = [];
-  state.dataIssues = [];
-  state.workbookIssues = [];
-  $("#batch-workbook-name").textContent = file?.name ?? "尚未选择 Excel 工作簿";
-  if (!file) {
-    status.textContent = "第一列放该行照片，第二列粘贴带字段名的完整水印信息。";
-    await runPreflight();
-    return;
-  }
-  if (!file.name.toLowerCase().endsWith(".xlsx")) {
-    state.workbookIssues = [{ type: "unsupported-workbook", message: "只支持 .xlsx 工作簿，请下载并使用空白 Excel 模板。" }];
-    status.classList.add("warning");
-    status.textContent = "文件格式不支持。";
-    await runPreflight();
-    return;
-  }
-  status.textContent = "正在读取工作簿…";
-  try {
-    const parsed = parseBatchWorkbook(new Uint8Array(await file.arrayBuffer()));
-    const validated = validateWorkbookRows(parsed.rows, document.createElement("canvas").getContext("2d"));
-    state.records = validated.records.map((record) => {
-      const image = record.image;
-      const imageFile = image ? new File([image.bytes], image.name, { type: image.mime }) : null;
-      return { ...record, file: imageFile };
-    });
-    state.workbookIssues = parsed.errors;
-    state.dataIssues = validated.issues;
-    status.textContent = state.records.length
-      ? "已读取 " + state.records.length + " 行。请在预览区核对图片与水印信息。"
-      : parsed.errors[0]?.message ?? "工作簿中没有可处理的数据行。";
-  } catch {
-    state.workbookIssues = [{ type: "workbook-read-error", message: "无法读取工作簿，请确认文件完整并使用提供的 .xlsx 模板。" }];
-    status.classList.add("warning");
-    status.textContent = "工作簿读取失败。";
-  }
-  invalidateAccuracyConfirmation();
-  await runPreflight();
-  if (state.issues.length) {
-    status.classList.add("warning");
-    status.textContent = "已读取 " + state.records.length + " 行，发现 " + state.issues.length + " 项问题；详情见下方。";
-  }
-}
-
-workbookInput.addEventListener("change", async () => {
-  invalidateAccuracyConfirmation();
-  await loadWorkbook(workbookInput.files[0]);
-});
 
 for (const [range, output] of [
   ["#batch-size-range", "#batch-size-output"],
@@ -376,33 +238,6 @@ for (const [range, output] of [
 
 $("#batch-accuracy-confirm").addEventListener("change", renderBatchStatus);
 
-$("#batch-reset-button").addEventListener("click", () => {
-  state.preflightGeneration++;
-  state.preflighting = false;
-  releasePreview();
-  state.records = [];
-  state.workbookIssues = [];
-  state.dataIssues = [];
-  state.issues = [];
-  state.selectedRecord = null;
-  workbookInput.value = "";
-  $("#batch-workbook-name").textContent = "尚未选择 Excel 工作簿";
-  $("#batch-workbook-status").textContent = "第一列放该行照片，第二列粘贴带字段名的完整水印信息。";
-  $("#batch-workbook-status").classList.remove("warning");
-  $("#batch-accuracy-confirm").checked = false;
-  $("#batch-size-range").value = "46";
-  $("#batch-opacity-range").value = "100";
-  $("#batch-output-format").value = "source";
-  $("#batch-progress").hidden = true;
-  $("#batch-progress").value = 0;
-  $("#batch-progress-label").textContent = "";
-  renderSettingsLabels();
-  renderIssues();
-  renderRecordList();
-  renderPreview();
-  renderBatchStatus();
-});
-
 $("#batch-output-format").addEventListener("change", renderPreview);
 $("#batch-export-button").addEventListener("click", exportBatch);
 $("#download-batch-template").addEventListener("click", () => {
@@ -411,9 +246,9 @@ $("#download-batch-template").addEventListener("click", () => {
 
 const templateImage = new Image();
 templateImage.addEventListener("load", () => {
-  state.template = { image: templateImage, width: templateImage.naturalWidth, height: templateImage.naturalHeight };
+  state.template = templateImage;
   renderPreview();
-  runPreflight();
+  renderBatchStatus();
 });
 templateImage.addEventListener("error", () => {
   $("#batch-validation").hidden = false;
