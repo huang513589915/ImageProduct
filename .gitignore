@@ -1,0 +1,34 @@
+# Local photos, workbooks and notes
+/img/
+/ai.txt
+*.xlsx
+*.xls
+*.csv
+*.jpg
+*.jpeg
+*.png
+!watermark_tool/assets/watermark-template.png
+
+# Packaging, tests and Python environments
+/watermark_tool/.build/
+/watermark_tool/dist/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+node_modules/
+*.zip
+*.exe
+*.log
+
+# Local tools and settings
+/.agents/
+/.codex/
+/.runtime/
+.env
+.env.*
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
+.DS_Store
